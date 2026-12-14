@@ -148,7 +148,7 @@ client.on('interactionCreate', async (interaction) => {
       await interaction.editReply(buildAtisMessage(data));
     } catch (err) {
       console.error('Error fetching ATIS:', err);
-      await interaction.editReply('Failed to fetch Hong Kong ATIS from CAD ATISweb. Please try again later.');
+      await interaction.editReply(`Failed to fetch Hong Kong ATIS from CAD ATISweb: \`${err.message}\``);
     }
     return;
   }
