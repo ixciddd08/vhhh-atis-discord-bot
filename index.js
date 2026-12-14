@@ -139,8 +139,29 @@ const commands = [
 
 const client = new Client({ intents: [GatewayIntentBits.Guilds] });
 
+let lastAtisMessage = null;
+let lastAtisKey = '';
+
+async function startAutoUpdater() {
+  setInterval(async () => {
+    if (!lastAtisMessage) return;
+    try {
+      const data = await fetchHongKongAtis();
+      const newKey = `${data.departure || ''}|${data.arrival || ''}`;
+      if (newKey && newKey !== lastAtisKey) {
+        lastAtisKey = newKey;
+        await lastAtisMessage.edit(buildAtisMessage(data));
+        console.log('Auto-updated ATIS message.');
+      }
+    } catch (err) {
+      console.error('Auto-update ATIS failed:', err);
+    }
+  }, 5 * 60 * 1000);
+}
+
 client.once('ready', async () => {
   console.log(`Logged in as ${client.user.tag}`);
+  startAutoUpdater();
   try {
     const rest = new REST({ version: '10' }).setToken(TOKEN);
     await rest.put(Routes.applicationCommands(CLIENT_ID), { body: commands });
@@ -155,7 +176,8 @@ client.on('interactionCreate', async (interaction) => {
     await interaction.deferReply({ ephemeral: true });
     try {
       const data = await fetchHongKongAtis();
-      await interaction.channel.send(buildAtisMessage(data));
+      lastAtisKey = `${data.departure || ''}|${data.arrival || ''}`;
+      lastAtisMessage = await interaction.channel.send(buildAtisMessage(data));
       await interaction.editReply('ATIS posted!');
     } catch (err) {
       console.error('Error fetching ATIS:', err);
