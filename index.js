@@ -65,8 +65,8 @@ async function fetchHongKongAtis() {
     /(?:VHHH\s+DEP(?:ARTURE)?\s+ATIS|D-ATIS|DEPARTURE\s+ATIS)[\s\S]*/i
   );
 
-  const arrival = arrivalMatch ? arrivalMatch[0].trim().slice(0, 900) : null;
-  const departure = departureMatch ? departureMatch[0].trim().slice(0, 900) : null;
+  const arrival = arrivalMatch ? arrivalMatch[0].trim().slice(0, 750) : null;
+  const departure = departureMatch ? departureMatch[0].trim().slice(0, 750) : null;
 
   return { arrival, departure, rawFallback: text.slice(0, 1500) };
 }
@@ -115,7 +115,7 @@ function buildAtisMessage({ arrival, departure, rawFallback }) {
   );
 
   return {
-    content: lines.join('\n'),
+    content: lines.join('\n').slice(0, 2000),
     components: [row],
   };
 }
