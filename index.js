@@ -150,10 +150,11 @@ client.once('ready', async () => {
 
 client.on('interactionCreate', async (interaction) => {
   if (interaction.isChatInputCommand() && interaction.commandName === 'atis') {
-    await interaction.deferReply();
+    await interaction.deferReply({ ephemeral: true });
     try {
       const data = await fetchHongKongAtis();
-      await interaction.editReply(buildAtisMessage(data));
+      await interaction.channel.send(buildAtisMessage(data));
+      await interaction.editReply('ATIS posted!');
     } catch (err) {
       console.error('Error fetching ATIS:', err);
       await interaction.editReply(`Failed to fetch Hong Kong ATIS from CAD ATISweb: \`${err.message}\``);
