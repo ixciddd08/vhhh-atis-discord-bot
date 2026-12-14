@@ -1,0 +1,12 @@
+{
+  "name": "vhhh-atis-discord-bot",
+  "version": "1.0.0",
+  "description": "Discord bot that fetches Hong Kong (VHHH) D-ATIS and A-ATIS from CAD ATISweb",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "discord.js": "^14.16.3"
+  }
+}

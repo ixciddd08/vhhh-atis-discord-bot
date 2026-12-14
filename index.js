@@ -1,0 +1,167 @@
+const http = require('http');
+const {
+  Client,
+  GatewayIntentBits,
+  REST,
+  Routes,
+  SlashCommandBuilder,
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+} = require('discord.js');
+
+const ATIS_URL = 'https://atis.cad.gov.hk/ATIS/ATISweb/atis.php';
+const TOKEN = process.env.DISCORD_TOKEN;
+const CLIENT_ID = process.env.CLIENT_ID;
+const PORT = process.env.PORT || 3000;
+
+if (!TOKEN || !CLIENT_ID) {
+  console.error('Missing DISCORD_TOKEN or CLIENT_ID environment variables.');
+  process.exit(1);
+}
+
+// Keep a lightweight HTTP server running so cPanel / VMShost Node.js app runner stays healthy.
+http
+  .createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/plain' });
+    res.end('vHKGFS VHHH ATIS Discord Bot is running.');
+  })
+  .listen(PORT, () => {
+    console.log(`Health-check server listening on port ${PORT}`);
+  });
+
+/**
+ * Fetches and parses Hong Kong (VHHH) A-ATIS and D-ATIS from CAD ATISweb.
+ */
+async function fetchHongKongAtis() {
+  const res = await fetch(ATIS_URL, {
+    headers: {
+      'User-Agent': 'vHKGFS-ATIS-Discord-Bot/1.0',
+    },
+  });
+
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status} from CAD ATISweb`);
+  }
+
+  const html = await res.text();
+
+  const text = html
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|tr|td|li|h[1-6])>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n{2,}/g, '\n')
+    .trim();
+
+  const arrivalMatch = text.match(
+    /(?:VHHH\s+ARR(?:IVAL)?\s+ATIS|A-ATIS|ARRIVAL\s+ATIS)[\s\S]*?(?=(?:VHHH\s+DEP(?:ARTURE)?\s+ATIS|D-ATIS|DEPARTURE\s+ATIS|$))/i
+  );
+  const departureMatch = text.match(
+    /(?:VHHH\s+DEP(?:ARTURE)?\s+ATIS|D-ATIS|DEPARTURE\s+ATIS)[\s\S]*/i
+  );
+
+  const arrival = arrivalMatch ? arrivalMatch[0].trim().slice(0, 900) : null;
+  const departure = departureMatch ? departureMatch[0].trim().slice(0, 900) : null;
+
+  return { arrival, departure, rawFallback: text.slice(0, 1500) };
+}
+
+/**
+ * Builds the Discord message payload matching the vHKGFS ATIS layout.
+ */
+function buildAtisMessage({ arrival, departure, rawFallback }) {
+  const unixNow = Math.floor(Date.now() / 1000);
+
+  // Extract quick-glance info letters (e.g. "VHHH DEP ATIS T" -> "T")
+  const depInfo = departure?.match(/ATIS\s+([A-Z])\b/i)?.[1];
+  const arrInfo = arrival?.match(/ATIS\s+([A-Z])\b/i)?.[1];
+  const qnh = (departure || arrival)?.match(/QNH\s+(\d{3,4}HPA)/i)?.[1];
+
+  const summaryParts = [];
+  if (depInfo) summaryParts.push(`DEP Info **${depInfo}**`);
+  if (arrInfo) summaryParts.push(`ARR Info **${arrInfo}**`);
+  if (qnh) summaryParts.push(`QNH **${qnh}**`);
+
+  const lines = [
+    summaryParts.length > 0
+      ? `**vHKGFS • Hong Kong (VHHH)** — ${summaryParts.join(' | ')}`
+      : `**vHKGFS • Hong Kong (VHHH) ATIS**`,
+    '',
+  ];
+
+  if (departure || arrival) {
+    lines.push('### VHHH Departure ATIS:');
+    lines.push(`\`\`\`\n${departure || 'Unavailable'}\n\`\`\``);
+    lines.push('### VHHH Arrival ATIS:');
+    lines.push(`\`\`\`\n${arrival || 'Unavailable'}\n\`\`\``);
+  } else {
+    lines.push('### VHHH ATIS:');
+    lines.push(`\`\`\`\n${rawFallback}\n\`\`\``);
+  }
+
+  lines.push(`[View on CAD](<${ATIS_URL}>)`);
+  lines.push(`Last updated: <t:${unixNow}:F>`);
+
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId('refresh_atis')
+      .setLabel('Refresh ATIS')
+      .setStyle(ButtonStyle.Primary)
+  );
+
+  return {
+    content: lines.join('\n'),
+    components: [row],
+  };
+}
+
+const commands = [
+  new SlashCommandBuilder()
+    .setName('atis')
+    .setDescription('Show Hong Kong (VHHH) Departure & Arrival ATIS')
+    .toJSON(),
+];
+
+const client = new Client({ intents: [GatewayIntentBits.Guilds] });
+
+client.once('ready', async () => {
+  console.log(`Logged in as ${client.user.tag}`);
+  try {
+    const rest = new REST({ version: '10' }).setToken(TOKEN);
+    await rest.put(Routes.applicationCommands(CLIENT_ID), { body: commands });
+    console.log('Registered /atis slash command.');
+  } catch (err) {
+    console.error('Failed to register slash commands:', err);
+  }
+});
+
+client.on('interactionCreate', async (interaction) => {
+  if (interaction.isChatInputCommand() && interaction.commandName === 'atis') {
+    await interaction.deferReply();
+    try {
+      const data = await fetchHongKongAtis();
+      await interaction.editReply(buildAtisMessage(data));
+    } catch (err) {
+      console.error('Error fetching ATIS:', err);
+      await interaction.editReply('Failed to fetch Hong Kong ATIS from CAD ATISweb. Please try again later.');
+    }
+    return;
+  }
+
+  if (interaction.isButton() && interaction.customId === 'refresh_atis') {
+    await interaction.deferUpdate();
+    try {
+      const data = await fetchHongKongAtis();
+      await interaction.editReply(buildAtisMessage(data));
+    } catch (err) {
+      console.error('Error refreshing ATIS:', err);
+    }
+  }
+});
+
+client.login(TOKEN);
