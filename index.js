@@ -67,6 +67,8 @@ async function fetchHongKongAtis() {
 
   const cleanBlock = (raw) =>
     raw
+      .replace(/Remarks:[\s\S]*/i, '')
+      .replace(/\n\s*DEPARTURE\s*$/i, '')
       .split('\n')
       .map((line) => line.trim())
       .filter(Boolean)
